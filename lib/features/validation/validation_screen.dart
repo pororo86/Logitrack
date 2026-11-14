@@ -14,6 +14,7 @@ import '../shipment/in_transit_screen.dart';
 import '../shipment/next_destination_screen.dart';
 import '../shipment/process_screen.dart';
 import 'camera_screen.dart';
+import '../shared/connection_banner.dart';
 
 enum ValidationKind {
   ready, // siap kirim
@@ -218,10 +219,10 @@ class _ValidationScreenState extends State<ValidationScreen> {
   Future<void> _submit() async {
     final fix = _fix;
     final photo = _photo;
+    final current = FlowState.shipment;
     if (fix == null || photo == null) return;
 
-    final shipmentId = FlowState.shipmentId;
-    if (shipmentId == null) {
+    if (current == null) {
       setState(() {
         _error = 'Pengiriman tidak ditemukan. Kembali ke Beranda lalu pilih pengiriman.';
       });
@@ -234,8 +235,9 @@ class _ValidationScreenState extends State<ValidationScreen> {
     });
 
     try {
-      final result = await AppServices.I.shipments.submitValidation(
-        shipmentId: shipmentId,
+      // Langsung ke server bila bisa; bila tidak ada koneksi, bukti disimpan di antrean.
+      final outcome = await AppServices.I.outbox.submitValidation(
+        current: current,
         type: _typeName,
         latitude: fix.latitude,
         longitude: fix.longitude,
@@ -247,8 +249,8 @@ class _ValidationScreenState extends State<ValidationScreen> {
             : null,
       );
 
-      // Server adalah sumber kebenaran: tujuan, warehouse, dan status diselaraskan.
-      FlowState.sync(result.shipment);
+      // Data server (atau perkiraan lokal bila diantrekan) menyelaraskan alur.
+      FlowState.sync(outcome.shipment);
       FlowState.records.add(
         ValidationRecord(
           type: _typeName,
@@ -256,13 +258,22 @@ class _ValidationScreenState extends State<ValidationScreen> {
           latitude: fix.latitude,
           longitude: fix.longitude,
           accuracy: fix.accuracy,
-          distance: result.distance ?? _distance,
-          gpsValid: result.gpsValid,
+          distance: outcome.result?.distance ?? _distance,
+          gpsValid: outcome.result?.gpsValid ?? _gpsValid,
           capturedAt: _capturedAt,
         ),
       );
 
       if (!mounted) return;
+      if (outcome.queued) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Tidak ada koneksi. Bukti tersimpan dan dikirim otomatis saat online.',
+            ),
+          ),
+        );
+      }
       _goNext();
     } on ApiException catch (e) {
       await _handleRejection(e);
@@ -347,6 +358,7 @@ class _ValidationScreenState extends State<ValidationScreen> {
                 children: [
                   StepIndicator(active: _step),
                   const SizedBox(height: 16),
+                  ConnectionBanner(onChanged: () {}),
                   if (target != null) ...[
                     DestinationHeader(destination: target),
                     const SizedBox(height: 12),

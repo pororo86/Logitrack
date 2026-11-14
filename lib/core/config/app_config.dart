@@ -13,4 +13,8 @@ class AppConfig {
   /// Kompresi foto.
   static const int photoMaxSide = 1280;
   static const int photoQuality = 75;
+
+  /// true = pelacakan tetap berjalan saat aplikasi di latar belakang (layanan latar
+  /// depan Android). Wajib mengikuti Langkah 9 (izin manifest) sebelum diaktifkan.
+  static const bool trackInBackground = true;
 }

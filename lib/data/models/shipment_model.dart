@@ -40,6 +40,19 @@ class DestinationModel {
           : (st ?? 'pending') as String,
     );
   }
+
+  DestinationModel copyWith({String? status}) => DestinationModel(
+    id: id,
+    sequence: sequence,
+    companyId: companyId,
+    name: name,
+    city: city,
+    address: address,
+    lat: lat,
+    lng: lng,
+    radius: radius,
+    status: status ?? this.status,
+  );
 }
 
 class ShipmentModel {
@@ -99,6 +112,40 @@ class ShipmentModel {
   DateTime? get createdWib => _toWib(createdAt);
   DateTime? get startWib => _toWib(startTime);
   DateTime? get completedWib => _toWib(completedAt);
+
+  ShipmentModel copyWith({
+    String? status,
+    String? statusLabel,
+    String? displayStatus,
+    int? uiStep,
+    String? nextAction,
+    bool clearNextAction = false,
+    DateTime? startTime,
+    DateTime? completedAt,
+    int? progressPercent,
+    List<DestinationModel>? destinations,
+  }) => ShipmentModel(
+    id: id,
+    number: number,
+    status: status ?? this.status,
+    statusLabel: statusLabel ?? this.statusLabel,
+    displayStatus: displayStatus ?? this.displayStatus,
+    uiStep: uiStep ?? this.uiStep,
+    nextAction: clearNextAction ? null : (nextAction ?? this.nextAction),
+    isLate: isLate,
+    companyName: companyName,
+    cargoType: cargoType,
+    packageCount: packageCount,
+    totalWeightKg: totalWeightKg,
+    etaAt: etaAt,
+    createdAt: createdAt,
+    startTime: startTime ?? this.startTime,
+    completedAt: completedAt ?? this.completedAt,
+    destinationCount: destinationCount,
+    progressPercent: progressPercent ?? this.progressPercent,
+    warehouse: warehouse,
+    destinations: destinations ?? this.destinations,
+  );
 
   static DateTime? _toWib(DateTime? t) =>
       t?.toUtc().add(const Duration(hours: 7));

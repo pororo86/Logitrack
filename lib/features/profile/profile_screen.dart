@@ -240,12 +240,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 20),
           TextButton.icon(
             onPressed: () async {
+              final outbox = AppServices.I.outbox;
+              final unsent = outbox.items.length;
+
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (dialogContext) => AlertDialog(
                   title: const Text('Keluar akun?'),
-                  content: const Text(
-                    'Anda harus masuk lagi untuk melanjutkan.',
+                  content: Text(
+                    unsent > 0
+                        ? 'Masih ada $unsent data yang belum terkirim ke server. Jika Anda '
+                              'keluar sekarang, data itu akan hilang.\n\nSebaiknya sambungkan '
+                              'internet dan tunggu data terkirim dulu.'
+                        : 'Anda harus masuk lagi untuk melanjutkan.',
                   ),
                   actions: [
                     TextButton(
@@ -253,13 +260,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       child: const Text('Batal'),
                     ),
                     FilledButton(
+                      style: unsent > 0
+                          ? FilledButton.styleFrom(
+                              backgroundColor: AppColors.danger,
+                            )
+                          : null,
                       onPressed: () => Navigator.pop(dialogContext, true),
-                      child: const Text('Keluar'),
+                      child: Text(
+                        unsent > 0 ? 'Keluar dan Hapus Data' : 'Keluar',
+                      ),
                     ),
                   ],
                 ),
               );
+
               if (ok == true) {
+                await outbox.clearAll();
                 await AppServices.I.session.logout();
               }
             },

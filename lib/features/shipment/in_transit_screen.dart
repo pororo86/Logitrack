@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../core/auth/app_services.dart';
 import '../../core/network/api_exception.dart';
@@ -6,7 +7,10 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
 import '../../core/widgets/app_widgets.dart';
 import '../../data/mock_data.dart';
+import '../../services/tracking_service.dart';
 import '../validation/validation_screen.dart';
+import 'transit_map.dart';
+import '../shared/connection_banner.dart';
 
 class InTransitScreen extends StatefulWidget {
   const InTransitScreen({super.key});
@@ -29,8 +33,8 @@ class _InTransitScreenState extends State<InTransitScreen> {
   }
 
   Future<void> _start() async {
-    final id = FlowState.shipmentId;
-    if (id == null) return;
+    final current = FlowState.shipment;
+    if (current == null) return;
 
     setState(() {
       _starting = true;
@@ -38,8 +42,9 @@ class _InTransitScreenState extends State<InTransitScreen> {
     });
 
     try {
-      final shipment = await AppServices.I.shipments.start(id);
-      FlowState.sync(shipment);
+      // Offline: perjalanan dimulai secara lokal dan dikirim saat koneksi kembali.
+      final outcome = await AppServices.I.outbox.start(current: current);
+      FlowState.sync(outcome.shipment); // sekaligus memulai pelacakan lokasi
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -89,9 +94,13 @@ class _InTransitScreenState extends State<InTransitScreen> {
     );
   }
 
-  String get _etaText {
-    final eta = FlowState.shipment?.etaWib;
-    return eta == null ? 'Belum diatur' : formatTime(eta);
+  static String _distanceText(double meters) => meters < 1000
+      ? '${meters.round()} m'
+      : '${(meters / 1000).toStringAsFixed(1).replaceAll('.', ',')} km';
+
+  static String _clock(DateTime t) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
   }
 
   @override
@@ -115,6 +124,7 @@ class _InTransitScreenState extends State<InTransitScreen> {
                 children: [
                   const StepIndicator(active: 3),
                   const SizedBox(height: 16),
+                  ConnectionBanner(onChanged: () {}),
                   if (_starting) ...[
                     _banner(
                       'Memulai perjalanan...',
@@ -186,81 +196,9 @@ class _InTransitScreenState extends State<InTransitScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Stack(
-                    children: [
-                      const MapPlaceholder(height: 290, showRoute: true),
-                      Positioned(
-                        left: 12,
-                        bottom: 12,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.08),
-                                blurRadius: 10,
-                              ),
-                            ],
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Estimasi tiba',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.muted,
-                                ),
-                              ),
-                              Text(
-                                _etaText,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 15,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        right: 12,
-                        top: 12,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.softGreen,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Row(
-                            children: [
-                              Icon(
-                                Icons.gps_fixed,
-                                size: 13,
-                                color: AppColors.success,
-                              ),
-                              SizedBox(width: 5),
-                              Text(
-                                'Tracking GPS aktif',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.success,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
+                  ListenableBuilder(
+                    listenable: AppServices.I.tracking,
+                    builder: (context, _) => _mapSection(dest),
                   ),
                 ],
               ),
@@ -276,6 +214,160 @@ class _InTransitScreenState extends State<InTransitScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _mapSection(Destination dest) {
+    final tracking = AppServices.I.tracking;
+    final fix = tracking.latestFix;
+    final driver = fix == null ? null : LatLng(fix.latitude, fix.longitude);
+    final meters = fix == null
+        ? null
+        : haversineMeters(fix.latitude, fix.longitude, dest.lat, dest.lng);
+    final eta = FlowState.shipment?.etaWib;
+    final problem =
+        tracking.status == TrackingStatus.offline ||
+        tracking.status == TrackingStatus.blocked;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Stack(
+          children: [
+            TransitMap(destination: dest, driver: driver),
+            Positioned(
+              left: 12,
+              bottom: 12,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.08),
+                      blurRadius: 10,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Jarak ke tujuan',
+                      style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    ),
+                    Text(
+                      meters == null
+                          ? 'Mencari lokasi...'
+                          : _distanceText(meters),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
+                    ),
+                    if (eta != null)
+                      Text(
+                        'Estimasi tiba ${formatTime(eta)}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(right: 12, top: 12, child: _trackingChip(tracking)),
+          ],
+        ),
+        if (tracking.lastSentAt != null && !problem)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Lokasi terakhir terkirim ${_clock(tracking.lastSentAt!)}',
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+          ),
+        if (problem && tracking.message != null) ...[
+          const SizedBox(height: 8),
+          _banner(
+            tracking.message!,
+            tracking.status == TrackingStatus.blocked
+                ? const Color(0xFFFDECEC)
+                : const Color(0xFFFFF4DB),
+            tracking.status == TrackingStatus.blocked
+                ? AppColors.danger
+                : const Color(0xFF8A5A00),
+          ),
+          if (tracking.status == TrackingStatus.blocked)
+            TextButton(
+              onPressed: tracking.retry,
+              child: const Text('Coba lagi'),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _trackingChip(TrackingService t) {
+    final (label, color, background, icon) = switch (t.status) {
+      TrackingStatus.active => (
+        'Tracking GPS aktif',
+        AppColors.success,
+        AppColors.softGreen,
+        Icons.gps_fixed,
+      ),
+      TrackingStatus.starting => (
+        'Menunggu sinyal GPS...',
+        AppColors.primary,
+        AppColors.softBlue,
+        Icons.gps_not_fixed,
+      ),
+      TrackingStatus.offline => (
+        'Offline, mencoba lagi',
+        const Color(0xFF8A5A00),
+        const Color(0xFFFFF4DB),
+        Icons.cloud_off,
+      ),
+      TrackingStatus.blocked => (
+        'GPS tidak tersedia',
+        AppColors.danger,
+        const Color(0xFFFDECEC),
+        Icons.gps_off,
+      ),
+      TrackingStatus.stopped => (
+        'Tracking nonaktif',
+        AppColors.muted,
+        Colors.white,
+        Icons.gps_off,
+      ),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }

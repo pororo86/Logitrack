@@ -30,6 +30,19 @@ class ShipmentPage {
   bool get hasMore => currentPage < lastPage;
 }
 
+class LocationAck {
+  const LocationAck({
+    required this.stored,
+    this.reason,
+    this.intervalSeconds = 10,
+  });
+
+  /// false = titik diabaikan server (akurasi buruk, terlalu sering, diam, dst.). Bukan galat.
+  final bool stored;
+  final String? reason;
+  final int intervalSeconds;
+}
+
 class ShipmentRepository {
   ShipmentRepository(this._api);
 
@@ -117,6 +130,9 @@ class ShipmentRepository {
 
   /// Satu bukti = foto + GPS dalam satu permintaan. Server yang memutuskan
   /// valid atau tidaknya dan mengubah status.
+  /// Satu bukti = foto + GPS dalam satu permintaan. Server yang memutuskan
+  /// valid atau tidaknya dan mengubah status. [clientId] membuat pengiriman ulang
+  /// aman (server tidak mencatat dua kali). [queued] = berasal dari antrean offline.
   Future<ValidationResult> submitValidation({
     required int shipmentId,
     required String type,
@@ -126,6 +142,8 @@ class ShipmentRepository {
     required DateTime capturedAt,
     required String photoPath,
     String? nextStep,
+    String? clientId,
+    bool queued = false,
   }) async {
     final form = FormData.fromMap({
       'validation_type': type,
@@ -133,7 +151,9 @@ class ShipmentRepository {
       'longitude': longitude.toString(),
       'accuracy': accuracy.toString(),
       'captured_at': capturedAt.toUtc().toIso8601String(),
-      'next_step': ?nextStep,
+      if (nextStep != null) 'next_step': nextStep,
+      if (clientId != null) 'client_uuid': clientId,
+      if (queued) 'queued': '1',
       'photo': await MultipartFile.fromFile(photoPath, filename: 'photo.jpg'),
     });
 
@@ -201,5 +221,34 @@ class ShipmentRepository {
         .whereType<Map>()
         .map((e) => parse(Map<String, dynamic>.from(e)))
         .toList();
+  }
+
+  /// Server memilih sendiri pengiriman yang sedang berjalan milik driver ini.
+  Future<LocationAck> sendLocation({
+    required double latitude,
+    required double longitude,
+    required double accuracy,
+    double? speed,
+    double? heading,
+    required DateTime recordedAt,
+  }) async {
+    final data = await _api.post(
+      '/driver/location',
+      timeout: const Duration(seconds: 15),
+      data: {
+        'latitude': latitude,
+        'longitude': longitude,
+        'accuracy': accuracy,
+        'speed': ?speed,
+        'heading': ?heading,
+        'recorded_at': recordedAt.toUtc().toIso8601String(),
+      },
+    );
+
+    return LocationAck(
+      stored: data['stored'] == true,
+      reason: data['reason'] as String?,
+      intervalSeconds: (data['interval_seconds'] as num?)?.toInt() ?? 10,
+    );
   }
 }

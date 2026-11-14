@@ -80,8 +80,8 @@ class NextDestinationScreen extends StatelessWidget {
     );
     if (ok != true || !context.mounted) return;
 
-    final id = FlowState.shipmentId;
-    if (id == null) return;
+    final current = FlowState.shipment;
+    if (current == null) return;
 
     showDialog<void>(
       context: context,
@@ -90,11 +90,23 @@ class NextDestinationScreen extends StatelessWidget {
     );
 
     try {
-      final shipment = await AppServices.I.shipments.complete(id);
-      FlowState.sync(shipment);
+      // Offline: penutupan disimpan di antrean dan dikirim saat koneksi kembali.
+      final outcome = await AppServices.I.outbox.complete(current: current);
+      FlowState.sync(outcome.shipment);
 
       if (!context.mounted) return;
       Navigator.of(context).pop(); // tutup indikator
+
+      if (outcome.queued) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Tidak ada koneksi. Penutupan pengiriman dikirim otomatis saat online.',
+            ),
+          ),
+        );
+      }
+
       Navigator.of(context)
           .push(MaterialPageRoute(builder: (_) => const CompletedScreen()));
     } on ApiException catch (e) {

@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
+
+import '../core/config/app_config.dart';
 
 class LocationException implements Exception {
   final String message;
@@ -75,14 +78,7 @@ class LocationService {
           timeLimit: Duration(seconds: 15),
         ),
       );
-      return GpsFix(
-        latitude: p.latitude,
-        longitude: p.longitude,
-        accuracy: p.accuracy,
-        speed: p.speed,
-        heading: p.heading,
-        timestamp: p.timestamp,
-      );
+      return _toFix(p);
     } on TimeoutException {
       throw const LocationException(
         'Sinyal GPS belum didapat. Pindah ke area terbuka lalu coba lagi.',
@@ -90,24 +86,42 @@ class LocationService {
     }
   }
 
-  /// Dipakai nanti untuk live tracking (Phase 17).
-  Stream<GpsFix> stream({int distanceFilterMeters = 10}) {
-    return Geolocator.getPositionStream(
-      locationSettings: LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: distanceFilterMeters,
-      ),
-    ).map(
-      (p) => GpsFix(
-        latitude: p.latitude,
-        longitude: p.longitude,
-        accuracy: p.accuracy,
-        speed: p.speed,
-        heading: p.heading,
-        timestamp: p.timestamp,
-      ),
+  /// Aliran posisi untuk pelacakan berkala. Di Android, sistem memberi
+  /// pembaruan kira-kira tiap [intervalSeconds] detik.
+  Stream<GpsFix> stream({int intervalSeconds = 10}) {
+    LocationSettings settings = const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      distanceFilter: 0,
     );
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      settings = AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 0,
+        intervalDuration: Duration(seconds: intervalSeconds),
+        foregroundNotificationConfig: AppConfig.trackInBackground
+            ? const ForegroundNotificationConfig(
+                notificationTitle: 'LogiTrack',
+                notificationText:
+                    'Melacak lokasi selama pengiriman berlangsung',
+                enableWakeLock: true,
+                setOngoing: true,
+              )
+            : null,
+      );
+    }
+
+    return Geolocator.getPositionStream(locationSettings: settings).map(_toFix);
   }
+
+  GpsFix _toFix(Position p) => GpsFix(
+    latitude: p.latitude,
+    longitude: p.longitude,
+    accuracy: p.accuracy,
+    speed: p.speed,
+    heading: p.heading,
+    timestamp: p.timestamp,
+  );
 
   Future<void> openLocationSettings() => Geolocator.openLocationSettings();
   Future<void> openAppSettings() => Geolocator.openAppSettings();

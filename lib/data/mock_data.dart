@@ -205,6 +205,9 @@ class FlowState {
   static ShipmentModel? shipment;
   static Destination? warehouse;
 
+  /// Dipanggil setiap kali data pengiriman dari server diselaraskan (dipasang di main).
+  static void Function(ShipmentModel shipment)? onSynced;
+
   static void reset() {
     destIndex = 0;
     toWarehouse = false;
@@ -256,5 +259,6 @@ class FlowState {
         .where((d) => d.status == 'completed' || d.status == 'skipped')
         .length;
     skipped = s.destinations.where((d) => d.status == 'skipped').length;
+    onSynced?.call(s);
   }
 }

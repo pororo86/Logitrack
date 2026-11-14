@@ -11,6 +11,7 @@ import '../profile/profile_screen.dart';
 import '../report/report_screen.dart';
 import '../shipment/resume_flow.dart';
 import '../shipment/vehicle_selection_screen.dart';
+import '../shared/connection_banner.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -41,12 +42,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     try {
       final repo = AppServices.I.shipments;
-      final active = await repo.active();
+      final fetched = await repo.active();
       final recent = await repo.list(perPage: 3);
       if (!mounted) return;
 
+      // Data yang masih antre ditumpangkan ke data server, supaya tampilannya sama
+      // dengan yang sudah dikerjakan driver.
+      final overlaid = fetched == null
+          ? null
+          : AppServices.I.outbox.overlay(fetched);
+      final shown =
+          (overlaid == null ||
+              const {'completed', 'cancelled'}.contains(overlaid.status))
+          ? null
+          : overlaid;
+
+      // Aplikasi dibuka ulang di tengah pengiriman: pelacakan dilanjutkan di sini.
+      AppServices.I.tracking.onShipment(shown);
+
       setState(() {
-        _active = active;
+        _active = shown;
         _recent = recent.items;
       });
     } on ApiException catch (e) {
@@ -128,6 +143,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                ConnectionBanner(onChanged: _load),
                 _activeCard(),
                 const SizedBox(height: 14),
                 Row(

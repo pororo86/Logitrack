@@ -4,13 +4,18 @@ import 'package:flutter/foundation.dart';
 import '../config/api_config.dart';
 import '../storage/token_storage.dart';
 import 'api_exception.dart';
+import 'connection_status.dart';
 
-// ignore_for_file: prefer_initializing_formals
-/// Pembungkus Dio. Menambahkan token Bearer, dan menangani 401 (sesi habis).
+/// Pembungkus Dio. Menambahkan token Bearer, menangani 401 (sesi habis),
+/// dan melaporkan apakah server terjangkau.
 class ApiClient {
-  ApiClient({required TokenStorage storage, Dio? dio, this.onUnauthorized})
-    : _storage = storage,
-      dio = dio ?? _buildDio() {
+  ApiClient({
+    required TokenStorage storage,
+    Dio? dio,
+    this.onUnauthorized,
+    this.connection,
+  }) : _storage = storage,
+       dio = dio ?? _buildDio() {
     this.dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
@@ -22,7 +27,17 @@ class ApiClient {
           }
           handler.next(options);
         },
+        onResponse: (response, handler) {
+          connection?.report(reachable: true);
+          handler.next(response);
+        },
         onError: (error, handler) async {
+          if (error.response != null) {
+            connection?.report(reachable: true);
+          } else if (_isNetworkFailure(error.type)) {
+            connection?.report(reachable: false);
+          }
+
           final unauthorized =
               error.response?.statusCode == 401 &&
               error.requestOptions.extra['auth'] != false;
@@ -53,6 +68,13 @@ class ApiClient {
   final Dio dio;
   final TokenStorage _storage;
   final VoidCallback? onUnauthorized;
+  final ConnectionStatus? connection;
+
+  static bool _isNetworkFailure(DioExceptionType type) =>
+      type == DioExceptionType.connectionError ||
+      type == DioExceptionType.connectionTimeout ||
+      type == DioExceptionType.sendTimeout ||
+      type == DioExceptionType.receiveTimeout;
 
   static Dio _buildDio() => Dio(
     BaseOptions(
