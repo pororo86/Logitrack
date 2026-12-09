@@ -1,30 +1,40 @@
-import 'package:flutter/material.dart';
-
-import '../../core/theme/app_theme.dart';
-import '../../core/widgets/app_widgets.dart';
-
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 import '../../core/auth/app_services.dart';
 import '../../core/config/api_config.dart';
 import '../../core/network/api_exception.dart';
+import '../../core/theme/app_theme.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
+
+  /// Logo merek: ikon + tulisan LOGITRACK (+ baris kecil di bawahnya).
+  /// HARUS sama persis (huruf besar/kecil) dengan nama berkas di disk DAN dengan entri di pubspec.yaml.
+  static const logoAsset = 'assets/images/LOGITRACK-logo.png';
+
+  /// false bila PNG hanya berisi ikon dan tulisan LOGITRACK, tanpa baris "LOGISTICS & TRACKING SOLUTIONS".
+  static const logoIncludesTagline = true;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  static const _fieldFill = Color(0xFFF5F9FE);
+  static const _fieldBorder = Color(0xFFDCE5F1);
+  static const _checkColor = Color(0xFF5B6675);
+
   final _email = TextEditingController(
     text: kDebugMode ? 'budi@logitrack.test' : '',
   );
   final _password = TextEditingController(text: kDebugMode ? 'password' : '');
-  String? _error;
+  final _passwordFocus = FocusNode();
+
   bool _hide = true;
   bool _remember = true;
   bool _loading = false;
+  String? _error;
 
   @override
   void initState() {
@@ -36,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _email.dispose();
     _password.dispose();
+    _passwordFocus.dispose();
     super.dispose();
   }
 
@@ -71,173 +82,389 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 48, 24, 24),
-          child: Column(
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Icon(
-                  Icons.local_shipping,
-                  color: Colors.white,
-                  size: 40,
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'LogiTrack',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.text,
-                ),
-              ),
-              const SizedBox(height: 6),
-              const Text(
-                'Monitoring Pengiriman\nLebih Mudah dan Akurat',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, height: 1.4),
-              ),
-              const SizedBox(height: 32),
-              TextField(
-                controller: _email,
-                keyboardType: TextInputType.emailAddress,
-                decoration: const InputDecoration(
-                  hintText: 'driver@perusahaan.com',
-                  prefixIcon: Icon(Icons.mail_outline),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _password,
-                obscureText: _hide,
-                decoration: InputDecoration(
-                  hintText: 'Password',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _hide
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined,
-                    ),
-                    onPressed: () => setState(() => _hide = !_hide),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
+  void _forgotPassword() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Hubungi administrator perusahaan Anda untuk mengatur ulang kata sandi.',
+          ),
+        ),
+      );
+  }
+
+  InputDecoration _decoration({required String hint, Widget? suffix}) {
+    OutlineInputBorder border(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: color, width: width),
+        );
+
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: const TextStyle(color: AppColors.muted, fontSize: 14.5),
+      filled: true,
+      fillColor: _fieldFill,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 17),
+      suffixIcon: suffix,
+      border: border(_fieldBorder),
+      enabledBorder: border(_fieldBorder),
+      focusedBorder: border(AppColors.primary, 1.6),
+    );
+  }
+
+  Widget _label(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+        color: AppColors.text,
+      ),
+    ),
+  );
+
+  Widget _errorBanner() => Container(
+    width: double.infinity,
+    margin: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: AppColors.softRed,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.error_outline, color: AppColors.danger, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            _error!,
+            key: const Key('login-error'),
+            style: const TextStyle(
+              color: AppColors.danger,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+
+  /// "Ingat saya" di kiri, "Lupa password?" di kanan. Bila tidak muat (layar sempit atau ukuran teks sistem
+  /// besar), tautan turun ke baris berikutnya dan tidak pernah meluap.
+  Widget _rememberAndForgot() {
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          InkWell(
+            onTap: _loading
+                ? null
+                : () => setState(() => _remember = !_remember),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Checkbox(
-                    value: _remember,
-                    onChanged: (v) => setState(() => _remember = v ?? false),
-                  ),
-                  const Text('Ingat saya', style: TextStyle(fontSize: 13)),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Fitur lupa password menyusul'),
+                  SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: Checkbox(
+                      key: const Key('login-remember'),
+                      value: _remember,
+                      onChanged: _loading
+                          ? null
+                          : (v) => setState(() => _remember = v ?? false),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      activeColor: _checkColor,
+                      side: const BorderSide(
+                        color: Color(0xFF9AA7B8),
+                        width: 1.5,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(5),
                       ),
                     ),
-                    child: const Text(
-                      'Lupa password?',
-                      style: TextStyle(fontSize: 13),
+                  ),
+                  const SizedBox(width: 8),
+                  const Flexible(
+                    child: Text(
+                      'Ingat saya',
+                      style: TextStyle(fontSize: 13, color: AppColors.text),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
-              if (_error != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFDECEC),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.error_outline,
-                        color: AppColors.danger,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _error!,
-                          style: const TextStyle(
-                            color: AppColors.danger,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
+            ),
+          ),
+          TextButton(
+            key: const Key('login-forgot'),
+            onPressed: _forgotPassword,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              minimumSize: const Size(0, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              textStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: const Text('Lupa password?'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final logoWidth = (width * 0.62).clamp(190.0, 270.0);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF2F8FE),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFFF7FBFF), Color(0xFFEAF2FD)],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: Column(
+                  children: [
+                    _BrandLogo(width: logoWidth),
+                    if (!LoginScreen.logoIncludesTagline) ...[
+                      const SizedBox(height: 6),
+                      const Text(
+                        'LOGISTICS & TRACKING SOLUTIONS',
+                        style: TextStyle(
+                          fontSize: 10,
+                          letterSpacing: 1.4,
+                          color: AppColors.muted,
                         ),
                       ),
                     ],
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-              PrimaryButton(
-                label: 'Masuk',
-                loading: _loading,
-                onPressed: _login,
-              ),
-              const SizedBox(height: 18),
-              const Row(
-                children: [
-                  Expanded(child: Divider()),
-                  Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                      'atau',
-                      style: TextStyle(color: AppColors.muted, fontSize: 12),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Monitoring Pengiriman\nLebih Mudah dan Akurat',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        height: 1.45,
+                        color: AppColors.muted,
+                      ),
                     ),
-                  ),
-                  Expanded(child: Divider()),
-                ],
-              ),
-              const SizedBox(height: 18),
-              PrimaryButton(
-                label: 'Masuk dengan Google',
-                outlined: true,
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Belum tersedia (hanya email + password)'),
-                  ),
+                    const SizedBox(height: 28),
+                    _card(),
+                  ],
                 ),
               ),
-              const SizedBox(height: 28),
-              Container(
-                height: 110,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFE8F0FE), Color(0xFFCFE0FB)],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Icon(
-                  Icons.local_shipping_outlined,
-                  size: 64,
-                  color: AppColors.primary,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _card() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(22, 24, 22, 22),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x190D63FA),
+            blurRadius: 32,
+            offset: Offset(0, 14),
+          ),
+        ],
+      ),
+      child: AutofillGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(
+              header: true,
+              child: const Text(
+                'Masuk ke akun',
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                  color: AppColors.text,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Akses dashboard LogiTrack Anda.',
+              style: TextStyle(fontSize: 14, color: AppColors.muted),
+            ),
+            const SizedBox(height: 22),
+            _label('Email perusahaan'),
+            TextField(
+              key: const Key('login-email'),
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [
+                AutofillHints.username,
+                AutofillHints.email,
+              ],
+              autocorrect: false,
+              enableSuggestions: false,
+              onSubmitted: (_) => _passwordFocus.requestFocus(),
+              decoration: _decoration(hint: 'driver@perusahaan.com'),
+            ),
+            const SizedBox(height: 16),
+            _label('Kata sandi'),
+            TextField(
+              key: const Key('login-password'),
+              controller: _password,
+              focusNode: _passwordFocus,
+              obscureText: _hide,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              autocorrect: false,
+              enableSuggestions: false,
+              onSubmitted: (_) => _loading ? null : _login(),
+              decoration: _decoration(
+                hint: 'Masukkan kata sandi',
+                suffix: IconButton(
+                  key: const Key('login-toggle-password'),
+                  tooltip: _hide
+                      ? 'Tampilkan kata sandi'
+                      : 'Sembunyikan kata sandi',
+                  icon: Icon(
+                    _hide
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    color: AppColors.muted,
+                    size: 21,
+                  ),
+                  onPressed: () => setState(() => _hide = !_hide),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            _rememberAndForgot(),
+            const SizedBox(height: 4),
+            if (_error != null) _errorBanner(),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: FilledButton(
+                key: const Key('login-submit'),
+                onPressed: _loading ? null : _login,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppColors.primary.withValues(
+                    alpha: 0.6,
+                  ),
+                  disabledForegroundColor: Colors.white,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: _loading
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text('Masuk'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BrandLogo extends StatelessWidget {
+  const _BrandLogo({required this.width});
+
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+
+    return Image.asset(
+      LoginScreen.logoAsset,
+      key: const Key('login-logo'),
+      width: width,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+      cacheWidth: (width * pixelRatio)
+          .round(), // jangan membuka PNG besar pada ukuran penuh
+      semanticLabel: 'LogiTrack, Logistics and Tracking Solutions',
+      // Cadangan bila berkas rusak atau tidak termuat: login tetap bisa dipakai.
+      errorBuilder: (context, error, stackTrace) =>
+          const _LogoFallback(key: Key('login-logo-fallback')),
+    );
+  }
+}
+
+class _LogoFallback extends StatelessWidget {
+  const _LogoFallback({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 72,
+          height: 72,
+          decoration: BoxDecoration(
+            color: AppColors.primary,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: const Icon(
+            Icons.local_shipping,
+            color: Colors.white,
+            size: 40,
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'LogiTrack',
+          style: TextStyle(
+            fontSize: 28,
+            fontWeight: FontWeight.w800,
+            color: AppColors.text,
+          ),
+        ),
+      ],
     );
   }
 }
