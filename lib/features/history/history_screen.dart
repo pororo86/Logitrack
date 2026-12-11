@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:gcmrlogistic/features/history/shipment_detail_screen.dart';
 
 import '../../core/auth/app_services.dart';
 import '../../core/network/api_exception.dart';
@@ -272,8 +273,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
               formatDate(s.createdWib ?? DateTime.now()),
               s.displayStatus,
             ),
-            onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Halaman detail menyusul')),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ShipmentDetailScreen(id: s.id, number: s.number),
+              ),
             ),
           ),
         ),

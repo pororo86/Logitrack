@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gcmrlogistic/features/history/shipment_detail_screen.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format.dart';
@@ -123,9 +124,23 @@ class CompletedScreen extends StatelessWidget {
               PrimaryButton(
                 label: 'Lihat Detail',
                 outlined: true,
-                onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Halaman detail menyusul')),
-                ),
+                onPressed: () {
+                  final id = FlowState.shipmentId;
+                  if (id == null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Detail belum tersedia.')),
+                    );
+                    return;
+                  }
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ShipmentDetailScreen(
+                        id: id,
+                        number: FlowState.shipment?.number ?? '',
+                      ),
+                    ),
+                  );
+                },
               ),
             ],
           ),

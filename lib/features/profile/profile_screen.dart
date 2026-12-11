@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gcmrlogistic/features/profile/account_security_screen.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/app_widgets.dart';
@@ -224,7 +225,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   icon: Icons.lock_outline,
                   title: 'Akun & Keamanan',
                   subtitle: 'Password dan akses akun',
-                  onTap: () => _soon('Akun & Keamanan'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AccountSecurityScreen(),
+                    ),
+                  ),
                 ),
                 const Divider(height: 1, indent: 16, endIndent: 16),
                 _MenuTile(

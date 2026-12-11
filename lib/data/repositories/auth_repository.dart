@@ -53,6 +53,21 @@ class AuthRepository {
     return UserModel.fromJson(data);
   }
 
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmation,
+  }) async {
+    await _api.put(
+      '/me/password',
+      data: {
+        'current_password': currentPassword,
+        'password': newPassword,
+        'password_confirmation': confirmation,
+      },
+    );
+  }
+
   /// Token lokal selalu dihapus, walau server tidak terjangkau.
   Future<void> logout() async {
     try {

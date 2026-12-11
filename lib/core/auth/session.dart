@@ -83,6 +83,16 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+    required String confirmation,
+  }) => _repository.changePassword(
+    currentPassword: currentPassword,
+    newPassword: newPassword,
+    confirmation: confirmation,
+  );
+
   /// Dipanggil ApiClient saat server menjawab 401 di tengah pemakaian.
   void handleUnauthorized() {
     if (_status == SessionStatus.signedOut) return;

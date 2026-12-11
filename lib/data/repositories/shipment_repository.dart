@@ -2,6 +2,7 @@ import '../../core/network/api_client.dart';
 import '../models/shipment_model.dart';
 import '../models/user_model.dart';
 import '../models/report_model.dart';
+import '../models/shipment_detail_model.dart';
 
 import 'package:dio/dio.dart';
 
@@ -119,6 +120,9 @@ class ShipmentRepository {
 
   Future<ShipmentModel> show(int id) async =>
       ShipmentModel.fromJson(await _api.get('/shipments/$id'));
+
+  Future<ShipmentDetail> detail(int id) async =>
+      ShipmentDetail.fromJson(await _api.get('/shipments/$id'));
 
   /// loaded -> in_transit. Aman dipanggil ulang saat sudah berjalan.
   Future<ShipmentModel> start(int id) async =>
