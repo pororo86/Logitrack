@@ -44,6 +44,43 @@ class LocationAck {
   final int intervalSeconds;
 }
 
+class DriverLocationPoint {
+  const DriverLocationPoint({
+    required this.id,
+    required this.latitude,
+    required this.longitude,
+    this.recordedAt,
+  });
+
+  final int id;
+  final double latitude;
+  final double longitude;
+  final DateTime? recordedAt;
+
+  factory DriverLocationPoint.fromJson(Map<String, dynamic> json) {
+    return DriverLocationPoint(
+      id: (json['id'] as num).toInt(),
+      latitude: (json['latitude'] as num).toDouble(),
+      longitude: (json['longitude'] as num).toDouble(),
+      recordedAt: json['recorded_at'] == null
+          ? null
+          : DateTime.tryParse(json['recorded_at'].toString()),
+    );
+  }
+}
+
+class LocationHistoryPage {
+  const LocationHistoryPage({
+    required this.items,
+    required this.hasMore,
+    this.lastId,
+  });
+
+  final List<DriverLocationPoint> items;
+  final bool hasMore;
+  final int? lastId;
+}
+
 class ShipmentRepository {
   ShipmentRepository(this._api);
 
@@ -123,6 +160,24 @@ class ShipmentRepository {
 
   Future<ShipmentDetail> detail(int id) async =>
       ShipmentDetail.fromJson(await _api.get('/shipments/$id'));
+
+  /// Mengambil riwayat titik GPS untuk breadcrumb perjalanan.
+  Future<LocationHistoryPage> locations(
+    int shipmentId, {
+    int limit = 2000,
+    int? afterId,
+  }) async {
+    final data = await _api.get(
+      '/shipments/$shipmentId/locations',
+      query: {'limit': limit, if (afterId != null) 'after_id': afterId},
+    );
+
+    return LocationHistoryPage(
+      items: _list(data['items'], DriverLocationPoint.fromJson),
+      hasMore: data['has_more'] == true,
+      lastId: (data['last_id'] as num?)?.toInt(),
+    );
+  }
 
   /// loaded -> in_transit. Aman dipanggil ulang saat sudah berjalan.
   Future<ShipmentModel> start(int id) async =>

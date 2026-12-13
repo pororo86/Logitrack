@@ -12,11 +12,13 @@ class TransitMap extends StatefulWidget {
     super.key,
     required this.destination,
     this.driver,
+    this.routePoints = const [],
     this.height = 320,
   });
 
   final Destination destination;
   final LatLng? driver;
+  final List<LatLng> routePoints;
   final double height;
 
   @override
@@ -27,6 +29,7 @@ class _TransitMapState extends State<TransitMap> {
   final _controller = MapController();
   bool _ready = false;
   bool _fittedWithDriver = false;
+  bool _fittedWithRoute = false;
 
   LatLng get _dest => LatLng(widget.destination.lat, widget.destination.lng);
 
@@ -35,11 +38,17 @@ class _TransitMapState extends State<TransitMap> {
     super.didUpdateWidget(oldWidget);
 
     final firstDriverFix = widget.driver != null && !_fittedWithDriver;
+
+    final firstRoute =
+        widget.routePoints.length >= 2 &&
+        oldWidget.routePoints.length < 2 &&
+        !_fittedWithRoute;
+
     final destinationChanged =
         oldWidget.destination.lat != widget.destination.lat ||
         oldWidget.destination.lng != widget.destination.lng;
 
-    if (_ready && (firstDriverFix || destinationChanged)) {
+    if (_ready && (firstDriverFix || firstRoute || destinationChanged)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _fit();
       });
@@ -48,15 +57,29 @@ class _TransitMapState extends State<TransitMap> {
 
   void _fit() {
     final driver = widget.driver;
-    if (driver == null) {
+
+    final points = <LatLng>[
+      ...widget.routePoints,
+      if (driver != null) driver,
+      _dest,
+    ];
+
+    if (points.length < 2) {
       _controller.move(_dest, 15);
       return;
     }
 
-    _fittedWithDriver = true;
+    if (driver != null) {
+      _fittedWithDriver = true;
+    }
+
+    if (widget.routePoints.length >= 2) {
+      _fittedWithRoute = true;
+    }
+
     _controller.fitCamera(
       CameraFit.bounds(
-        bounds: LatLngBounds.fromPoints([driver, _dest]),
+        bounds: LatLngBounds.fromPoints(points),
         padding: const EdgeInsets.all(56),
         maxZoom: 17,
       ),
@@ -81,7 +104,7 @@ class _TransitMapState extends State<TransitMap> {
                 initialZoom: 15,
                 onMapReady: () {
                   _ready = true;
-                  if (widget.driver != null) _fit();
+                  _fit();
                 },
               ),
               children: [
@@ -101,12 +124,12 @@ class _TransitMapState extends State<TransitMap> {
                     ),
                   ],
                 ),
-                if (driver != null)
+                if (widget.routePoints.length >= 2)
                   PolylineLayer(
                     polylines: [
                       Polyline(
-                        points: [driver, _dest],
-                        strokeWidth: 3,
+                        points: widget.routePoints,
+                        strokeWidth: 4,
                         color: AppColors.primary,
                       ),
                     ],

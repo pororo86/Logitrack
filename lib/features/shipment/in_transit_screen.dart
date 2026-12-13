@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'dart:async';
+
+import '../../data/repositories/shipment_repository.dart';
 import '../../core/auth/app_services.dart';
 import '../../core/network/api_exception.dart';
 import '../../core/theme/app_theme.dart';
@@ -23,13 +26,34 @@ class _InTransitScreenState extends State<InTransitScreen> {
   bool _starting = false;
   String? _error;
 
+  List<DriverLocationPoint> _routePoints = [];
+  int? _lastLocationId;
+  Timer? _locationRefreshTimer;
+  bool _loadingRoute = false;
+
   /// Dari status "loaded", perjalanan harus dimulai dulu di server.
   bool get _needsStart => FlowState.shipment?.status == 'loaded';
 
   @override
   void initState() {
     super.initState();
-    if (_needsStart) _start();
+
+    if (_needsStart) {
+      _start();
+    } else {
+      _loadRouteHistory();
+    }
+
+    _locationRefreshTimer = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _loadRouteHistory(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _locationRefreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _start() async {
@@ -44,7 +68,10 @@ class _InTransitScreenState extends State<InTransitScreen> {
     try {
       // Offline: perjalanan dimulai secara lokal dan dikirim saat koneksi kembali.
       final outcome = await AppServices.I.outbox.start(current: current);
-      FlowState.sync(outcome.shipment); // sekaligus memulai pelacakan lokasi
+      FlowState.sync(outcome.shipment);
+
+      // Ambil riwayat setelah ID pengiriman tersedia.
+      await _loadRouteHistory(); // sekaligus memulai pelacakan lokasi
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -101,6 +128,40 @@ class _InTransitScreenState extends State<InTransitScreen> {
   static String _clock(DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+  }
+
+  Future<void> _loadRouteHistory() async {
+    final shipmentId = FlowState.shipmentId;
+
+    if (shipmentId == null || _loadingRoute) return;
+
+    _loadingRoute = true;
+
+    try {
+      final page = await AppServices.I.shipments.locations(
+        shipmentId,
+        limit: 2000,
+        afterId: _lastLocationId,
+      );
+      debugPrint(
+        '[GPS history] Diterima: ${page.items.length} titik, '
+        'hasMore: ${page.hasMore}, lastId: ${page.lastId}',
+      );
+
+      if (!mounted) return;
+
+      if (page.items.isNotEmpty) {
+        setState(() {
+          _routePoints = [..._routePoints, ...page.items];
+          _lastLocationId = page.lastId;
+        });
+      }
+    } catch (e) {
+      // Riwayat gagal dimuat tidak boleh menghentikan tracking GPS.
+      debugPrint('[GPS history] Gagal memuat riwayat: $e');
+    } finally {
+      _loadingRoute = false;
+    }
   }
 
   @override
@@ -235,7 +296,13 @@ class _InTransitScreenState extends State<InTransitScreen> {
       children: [
         Stack(
           children: [
-            TransitMap(destination: dest, driver: driver),
+            TransitMap(
+              destination: dest,
+              driver: driver,
+              routePoints: _routePoints
+                  .map((point) => LatLng(point.latitude, point.longitude))
+                  .toList(),
+            ),
             Positioned(
               left: 12,
               bottom: 12,
