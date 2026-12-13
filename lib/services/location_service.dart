@@ -111,7 +111,25 @@ class LocationService {
       );
     }
 
-    return Geolocator.getPositionStream(locationSettings: settings).map(_toFix);
+    debugPrint('[GPS] Membuka stream lokasi...');
+
+    return Geolocator.getPositionStream(locationSettings: settings)
+        .map((position) {
+          final fix = _toFix(position);
+
+          debugPrint(
+            '[GPS] FIX DITERIMA: '
+            'lat=${fix.latitude}, '
+            'lng=${fix.longitude}, '
+            'accuracy=${fix.accuracy} meter, '
+            'timestamp=${fix.timestamp}',
+          );
+
+          return fix;
+        })
+        .handleError((error, stackTrace) {
+          debugPrint('[GPS] STREAM ERROR: $error');
+        });
   }
 
   GpsFix _toFix(Position p) => GpsFix(
