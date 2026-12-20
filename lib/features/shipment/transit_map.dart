@@ -4,21 +4,29 @@ import 'package:latlong2/latlong.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/mock_data.dart';
+import '../../data/repositories/shipment_repository.dart';
 
 /// Peta perjalanan: tujuan (dengan lingkaran radius validasi) dan posisi driver.
-/// Garis di antaranya lurus, bukan rute jalan.
+/// Rute jalan (dari server) digambar tebal; rute alternatif abu-abu; jejak GPS driver tipis.
 class TransitMap extends StatefulWidget {
   const TransitMap({
     super.key,
     required this.destination,
     this.driver,
     this.routePoints = const [],
+    this.roadRoutes = const [],
+    this.selectedRoute = 0,
     this.height = 320,
   });
 
   final Destination destination;
   final LatLng? driver;
+  /// Jejak GPS yang sudah dilalui driver.
   final List<LatLng> routePoints;
+
+  /// Rute jalan ke tujuan; [selectedRoute] = yang ditebalkan.
+  final List<RoadRoute> roadRoutes;
+  final int selectedRoute;
   final double height;
 
   @override
@@ -44,11 +52,16 @@ class _TransitMapState extends State<TransitMap> {
         oldWidget.routePoints.length < 2 &&
         !_fittedWithRoute;
 
+    final firstRoad = widget.roadRoutes.isNotEmpty && oldWidget.roadRoutes.isEmpty;
+    final roadChosen = widget.roadRoutes.isNotEmpty &&
+        oldWidget.selectedRoute != widget.selectedRoute;
+
     final destinationChanged =
         oldWidget.destination.lat != widget.destination.lat ||
         oldWidget.destination.lng != widget.destination.lng;
 
-    if (_ready && (firstDriverFix || firstRoute || destinationChanged)) {
+    if (_ready &&
+        (firstDriverFix || firstRoute || firstRoad || roadChosen || destinationChanged)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _fit();
       });
@@ -58,8 +71,15 @@ class _TransitMapState extends State<TransitMap> {
   void _fit() {
     final driver = widget.driver;
 
+    final road = widget.roadRoutes.isEmpty
+        ? const <LatLng>[]
+        : widget.roadRoutes[widget.selectedRoute.clamp(
+            0,
+            widget.roadRoutes.length - 1,
+          )].points;
+
     final points = <LatLng>[
-      ...widget.routePoints,
+      ...(road.isNotEmpty ? road : widget.routePoints),
       if (driver != null) driver,
       _dest,
     ];
@@ -124,16 +144,38 @@ class _TransitMapState extends State<TransitMap> {
                     ),
                   ],
                 ),
-                if (widget.routePoints.length >= 2)
-                  PolylineLayer(
-                    polylines: [
+                PolylineLayer(
+                  polylines: [
+                    // Jejak GPS yang sudah dilalui (tipis).
+                    if (widget.routePoints.length >= 2)
                       Polyline(
                         points: widget.routePoints,
-                        strokeWidth: 4,
-                        color: AppColors.primary,
+                        strokeWidth: 3,
+                        color: AppColors.primary.withValues(alpha: 0.35),
                       ),
-                    ],
-                  ),
+                    // Rute alternatif (abu-abu), lalu rute terpilih di atasnya.
+                    for (var i = 0; i < widget.roadRoutes.length; i++)
+                      if (i != widget.selectedRoute)
+                        Polyline(
+                          points: widget.roadRoutes[i].points,
+                          strokeWidth: 5,
+                          color: Colors.grey.withValues(alpha: 0.7),
+                        ),
+                    if (widget.roadRoutes.isNotEmpty)
+                      Polyline(
+                        points: widget
+                            .roadRoutes[widget.selectedRoute.clamp(
+                              0,
+                              widget.roadRoutes.length - 1,
+                            )]
+                            .points,
+                        strokeWidth: 6,
+                        color: AppColors.primary,
+                        borderStrokeWidth: 2,
+                        borderColor: Colors.white,
+                      ),
+                  ],
+                ),
                 MarkerLayer(
                   markers: [
                     Marker(

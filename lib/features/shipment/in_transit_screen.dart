@@ -31,6 +31,14 @@ class _InTransitScreenState extends State<InTransitScreen> {
   Timer? _locationRefreshTimer;
   bool _loadingRoute = false;
 
+  // Rute jalan dari server (OpenRouteService lewat Laravel).
+  List<RoadRoute> _roadRoutes = [];
+  int _selectedRoute = 0;
+  bool _loadingRoad = false;
+  String? _roadError;
+  LatLng? _roadFrom;
+  LatLng? _roadTo;
+
   /// Dari status "loaded", perjalanan harus dimulai dulu di server.
   bool get _needsStart => FlowState.shipment?.status == 'loaded';
 
@@ -42,11 +50,15 @@ class _InTransitScreenState extends State<InTransitScreen> {
       _start();
     } else {
       _loadRouteHistory();
+      _loadRoadRoute();
     }
 
     _locationRefreshTimer = Timer.periodic(
       const Duration(seconds: 15),
-      (_) => _loadRouteHistory(),
+      (_) {
+        _loadRouteHistory();
+        _loadRoadRoute();
+      },
     );
   }
 
@@ -128,6 +140,120 @@ class _InTransitScreenState extends State<InTransitScreen> {
   static String _clock(DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
     return '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+  }
+
+  Destination get _currentDest => FlowState.toWarehouse
+      ? (FlowState.warehouse ?? MockData.warehouse)
+      : MockData.destinations[FlowState.destIndex.clamp(
+          0,
+          MockData.destinations.length - 1,
+        )];
+
+  /// Ambil rute jalan baru hanya bila perlu: belum ada, tujuan berganti,
+  /// atau driver sudah bergeser jauh dari titik asal rute sebelumnya.
+  Future<void> _loadRoadRoute() async {
+    final shipmentId = FlowState.shipmentId;
+    final fix = AppServices.I.tracking.latestFix;
+
+    if (shipmentId == null || fix == null || _loadingRoad || _needsStart) {
+      return;
+    }
+
+    final dest = _currentDest;
+    final from = LatLng(fix.latitude, fix.longitude);
+    final to = LatLng(dest.lat, dest.lng);
+
+    final sameTarget =
+        _roadTo != null &&
+        _roadTo!.latitude == to.latitude &&
+        _roadTo!.longitude == to.longitude;
+    final movedMeters = _roadFrom == null
+        ? double.infinity
+        : haversineMeters(
+            _roadFrom!.latitude,
+            _roadFrom!.longitude,
+            from.latitude,
+            from.longitude,
+          );
+
+    if (_roadRoutes.isNotEmpty && sameTarget && movedMeters < 300) return;
+    // Gagal sebelumnya: jangan menekan server/kuota, coba lagi bila sudah bergeser.
+    if (_roadError != null && sameTarget && movedMeters < 300) return;
+
+    _loadingRoad = true;
+
+    try {
+      final routes = await AppServices.I.shipments.route(
+        shipmentId,
+        fromLat: from.latitude,
+        fromLng: from.longitude,
+        toLat: to.latitude,
+        toLng: to.longitude,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _roadRoutes = routes;
+        _selectedRoute = 0;
+        _roadFrom = from;
+        _roadTo = to;
+        _roadError = null;
+      });
+    } catch (e) {
+      debugPrint('[Rute jalan] Gagal memuat: $e');
+      if (!mounted) return;
+      setState(() {
+        _roadFrom = from;
+        _roadTo = to;
+        _roadError = 'Rute jalan belum tersedia. Menampilkan jejak GPS saja.';
+      });
+    } finally {
+      _loadingRoad = false;
+    }
+  }
+
+  static String _durationText(double seconds) {
+    final minutes = (seconds / 60).round();
+    if (minutes < 60) return '$minutes mnt';
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    return m == 0 ? '$h jam' : '$h jam $m mnt';
+  }
+
+  Widget _routeChoices() {
+    if (_roadRoutes.isEmpty) {
+      return _roadError == null
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                _roadError!,
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              ),
+            );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          for (var i = 0; i < _roadRoutes.length; i++)
+            ChoiceChip(
+              selected: i == _selectedRoute,
+              onSelected: (_) => setState(() => _selectedRoute = i),
+              label: Text(
+                '${i == 0 ? 'Rekomendasi · ' : 'Alternatif · '}'
+                '${_distanceText(_roadRoutes[i].distanceM)} · '
+                '${_durationText(_roadRoutes[i].durationS)}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Future<void> _loadRouteHistory() async {
@@ -302,6 +428,8 @@ class _InTransitScreenState extends State<InTransitScreen> {
               routePoints: _routePoints
                   .map((point) => LatLng(point.latitude, point.longitude))
                   .toList(),
+              roadRoutes: _roadRoutes,
+              selectedRoute: _selectedRoute,
             ),
             Positioned(
               left: 12,
@@ -352,6 +480,7 @@ class _InTransitScreenState extends State<InTransitScreen> {
             Positioned(right: 12, top: 12, child: _trackingChip(tracking)),
           ],
         ),
+        _routeChoices(),
         if (tracking.lastSentAt != null && !problem)
           Padding(
             padding: const EdgeInsets.only(top: 6),

@@ -5,6 +5,7 @@ import '../models/report_model.dart';
 import '../models/shipment_detail_model.dart';
 
 import 'package:dio/dio.dart';
+import 'package:latlong2/latlong.dart';
 
 class AvailableShipments {
   const AvailableShipments({required this.items, required this.hasActive});
@@ -79,6 +80,35 @@ class LocationHistoryPage {
   final List<DriverLocationPoint> items;
   final bool hasMore;
   final int? lastId;
+}
+
+/// Satu rute jalan dari server (mengikuti jalan raya, bukan garis lurus).
+class RoadRoute {
+  const RoadRoute({
+    required this.distanceM,
+    required this.durationS,
+    required this.recommended,
+    required this.points,
+  });
+
+  final double distanceM;
+  final double durationS;
+  final bool recommended;
+  final List<LatLng> points;
+
+  factory RoadRoute.fromJson(Map<String, dynamic> json) {
+    final raw = (json['points'] as List?) ?? const [];
+
+    return RoadRoute(
+      distanceM: (json['distance_m'] as num).toDouble(),
+      durationS: (json['duration_s'] as num).toDouble(),
+      recommended: json['recommended'] == true,
+      points: [
+        for (final p in raw)
+          LatLng((p[0] as num).toDouble(), (p[1] as num).toDouble()),
+      ],
+    );
+  }
 }
 
 class ShipmentRepository {
@@ -177,6 +207,29 @@ class ShipmentRepository {
       hasMore: data['has_more'] == true,
       lastId: (data['last_id'] as num?)?.toInt(),
     );
+  }
+
+  /// Rute jalan dari posisi driver ke tujuan. Urut tercepat; indeks 0 = rekomendasi.
+  Future<List<RoadRoute>> route(
+    int shipmentId, {
+    required double toLat,
+    required double toLng,
+    double? fromLat,
+    double? fromLng,
+  }) async {
+    final data = await _api.get(
+      '/shipments/$shipmentId/route',
+      query: {
+        'to_lat': toLat,
+        'to_lng': toLng,
+        if (fromLat != null && fromLng != null) ...{
+          'from_lat': fromLat,
+          'from_lng': fromLng,
+        },
+      },
+    );
+
+    return _list(data['routes'], RoadRoute.fromJson);
   }
 
   /// loaded -> in_transit. Aman dipanggil ulang saat sudah berjalan.
